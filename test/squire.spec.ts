@@ -496,6 +496,7 @@ describe('Squire RTE', () => {
 
         const LINK_MAP = {
             'dewdw@fre.fr': 'mailto:dewdw@fre.fr',
+            "o'brien@example.ie": "mailto:o'brien@example.ie",
             'dew@free.fr?dew=dew': 'mailto:dew@free.fr?dew=dew',
             'dew@free.fr?subject=dew': 'mailto:dew@free.fr?subject=dew',
             'test@example.com?subject=foo&body=bar':
