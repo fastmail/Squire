@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file, starting fr
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Pasting or inserting more than one block with the cursor in a table cell
+  split the table, putting everything after the first block outside it.
+
 ## [2.4.11] - 2026-11-09
 
 ### Fixed

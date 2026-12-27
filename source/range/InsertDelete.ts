@@ -6,9 +6,14 @@ import {
     fixContainer,
     mergeContainers,
 } from '../node/MergeSplit';
-import { detach, getNearest, getLength } from '../node/Node';
+import { createElement, detach, getNearest, getLength } from '../node/Node';
 import { TreeIterator, SHOW_ELEMENT_OR_TEXT } from '../node/TreeIterator';
-import { isInline, isContainer, isLeaf } from '../node/Category';
+import {
+    isInline,
+    isContainer,
+    isLeaf,
+    resetNodeCategoryCache,
+} from '../node/Category';
 import { getNextBlock, isEmptyBlock, getPreviousBlock } from '../node/Block';
 import {
     getStartBlockOfRange,
@@ -291,6 +296,32 @@ const deleteContentsOfRange = (
     return frag;
 };
 
+// Returns the node to split up to when inserting a fragment at the end of
+// the range: the nearest blockquote or table cell, otherwise root. Inside a
+// table cell, stop at the parent of the focused block instead, so any
+// wrapper elements in the cell (e.g. a styled div) are kept around the
+// inserted content.
+const getInsertRoot = (range: Range, root: Element): Node => {
+    let node: Node | null = range.endContainer;
+    while (
+        node &&
+        node !== root &&
+        !/^(?:BLOCKQUOTE|TD|TH)$/.test(node.nodeName)
+    ) {
+        node = node.parentNode;
+    }
+    if (!node || node === root) {
+        return root;
+    }
+    if (node.nodeName === 'BLOCKQUOTE') {
+        return node;
+    }
+    const block = getStartBlockOfRange(range, root);
+    return block && block !== node && node.contains(block)
+        ? (block.parentNode as Node)
+        : node;
+};
+
 // Contents of range will be deleted.
 // After method, range will be around inserted content
 const insertTreeFragmentIntoRange = (
@@ -317,9 +348,8 @@ const insertTreeFragmentIntoRange = (
     moveRangeBoundariesDownTree(range);
     range.collapse(false); // collapse to end
 
-    // Where will we split up to? First blockquote parent, otherwise root.
-    let stopPoint =
-        getNearest(range.endContainer, root, 'BLOCKQUOTE') || root;
+    // Where will we split up to? See getInsertRoot.
+    let stopPoint = getInsertRoot(range, root);
 
     // Merge the contents of the first block in the frag with the focused block.
     // If there are contents in the block after the focus point, collect this
@@ -377,6 +407,19 @@ const insertTreeFragmentIntoRange = (
         // the end of root.
         if (container === root) {
             range.setEnd(root, getLength(root));
+        } else if (container === stopPoint && getLength(frag)) {
+            // We merged into the stop point itself: a table cell (or
+            // blockquote) with no block inside it, e.g. <td>text</td>. Wrap
+            // its contents so the rest of the fragment can go after them,
+            // still inside it.
+            const wrapper = createElement('DIV');
+            while ((node = container.firstChild)) {
+                wrapper.appendChild(node);
+            }
+            container.appendChild(wrapper);
+            // The cell is now a container, not a block.
+            resetNodeCategoryCache();
+            range.setEnd(container, 1);
         } else {
             offset =
                 Array.from(container.parentNode!.childNodes).indexOf(
@@ -389,7 +432,14 @@ const insertTreeFragmentIntoRange = (
 
     // Is there still any content in the fragment?
     if (getLength(frag)) {
-        if (replaceBlock && block) {
+        if (replaceBlock && block === stopPoint) {
+            // An empty table cell: replace its contents, not the cell.
+            while ((node = block.firstChild)) {
+                block.removeChild(node);
+            }
+            range.setEnd(block, 0);
+            range.collapse(false);
+        } else if (replaceBlock && block) {
             range.setEndBefore(block);
             range.collapse(false);
             detach(block);
@@ -404,8 +454,7 @@ const insertTreeFragmentIntoRange = (
                 range.setEnd(root, getLength(root));
                 range.collapse(false);
             }
-            stopPoint =
-                getNearest(range.endContainer, root, 'BLOCKQUOTE') || root;
+            stopPoint = getInsertRoot(range, root);
         }
         moveRangeBoundariesUpTree(range, stopPoint, stopPoint, root);
         // Now split after block up to blockquote (if a parent) or root
