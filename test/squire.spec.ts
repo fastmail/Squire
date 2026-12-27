@@ -553,6 +553,117 @@ describe('Squire RTE', () => {
             expect(link).toBe(null);
             editor.setHTML('');
         });
+
+        describe('into a table cell', () => {
+            // Put the cursor at the end of the text node containing `text`.
+            const setCursorAtEndOf = (text: string) => {
+                const walker = document.createTreeWalker(
+                    squireContainer,
+                    NodeFilter.SHOW_TEXT,
+                );
+                let node: Text | null;
+                while ((node = walker.nextNode() as Text | null)) {
+                    if (node.data === text) {
+                        const range = document.createRange();
+                        range.setStart(node, node.length);
+                        editor.setSelection(range);
+                        return;
+                    }
+                }
+                throw new Error('Text not found: ' + text);
+            };
+            const cellText = (cell: Element) =>
+                Array.from(cell.querySelectorAll('p, div'))
+                    .filter((block) => !block.querySelector('p, div'))
+                    .map((block) => block.textContent);
+
+            it('keeps multiple paragraphs in the cell', () => {
+                editor.setHTML(
+                    '<table><tbody><tr><td><p>Before</p><p>After</p></td><td><p>X</p></td></tr></tbody></table>',
+                );
+                setCursorAtEndOf('Before');
+                editor.insertHTML('<p>One</p><p>Two</p><p>Three</p>', true);
+                expect(squireContainer.querySelectorAll('table').length).toBe(
+                    1,
+                );
+                const cells = squireContainer.querySelectorAll('td');
+                expect(cells.length).toBe(2);
+                expect(cellText(cells[0])).toEqual([
+                    'BeforeOne',
+                    'Two',
+                    'Three',
+                    'After',
+                ]);
+                expect(cells[1].innerHTML).toBe('<p>X</p>');
+            });
+
+            it('keeps paragraphs inside a wrapper in the cell', () => {
+                editor.setHTML(
+                    '<table><tbody><tr><td><div style="color:#fff"><p>Before</p></div></td></tr></tbody></table>',
+                );
+                setCursorAtEndOf('Before');
+                editor.insertHTML('<p>One</p><p>Two</p>', true);
+                const cell = squireContainer.querySelector('td')!;
+                expect(cell.children.length).toBe(1);
+                expect(cellText(cell.firstElementChild!)).toEqual([
+                    'BeforeOne',
+                    'Two',
+                ]);
+            });
+
+            it('keeps multiple paragraphs in a bare-text cell', () => {
+                editor.setHTML(
+                    '<table><tbody><tr><td>Before</td><td>X</td></tr></tbody></table>',
+                );
+                setCursorAtEndOf('Before');
+                editor.insertHTML('<p>One</p><p>Two</p><p>Three</p>', true);
+                expect(squireContainer.querySelectorAll('table').length).toBe(
+                    1,
+                );
+                const cells = squireContainer.querySelectorAll('td');
+                expect(cells.length).toBe(2);
+                expect(cellText(cells[0])).toEqual([
+                    'BeforeOne',
+                    'Two',
+                    'Three',
+                ]);
+                expect(cells[1].innerHTML).toBe('X');
+            });
+
+            it('only changes the innermost cell of nested tables', () => {
+                editor.setHTML(
+                    '<table><tbody><tr><td><p>O1</p><table><tbody><tr><td><p>Before</p></td></tr></tbody></table><p>O2</p></td></tr></tbody></table>',
+                );
+                setCursorAtEndOf('Before');
+                editor.insertHTML('<p>One</p><p>Two</p>', true);
+                expect(squireContainer.querySelectorAll('table').length).toBe(
+                    2,
+                );
+                const outer = squireContainer.querySelector('td')!;
+                const inner = outer.querySelector('td')!;
+                expect(cellText(inner)).toEqual(['BeforeOne', 'Two']);
+                expect(
+                    Array.from(outer.children).map((child) => child.nodeName),
+                ).toEqual(['P', 'TABLE', 'P']);
+            });
+
+            it('can be undone', async () => {
+                // Flush MutationObserver callbacks between steps, as in the
+                // 'undo and redo' tests below.
+                const flushMutations = () =>
+                    new Promise<void>((resolve) => setTimeout(resolve, 0));
+                editor.setHTML(
+                    '<table><tbody><tr><td><p>Before</p></td></tr></tbody></table>',
+                );
+                await flushMutations();
+                const original = editor.getHTML();
+                setCursorAtEndOf('Before');
+                editor.insertHTML('<p>One</p><p>Two</p>', true);
+                await flushMutations();
+                editor.undo();
+                expect(editor.getHTML()).toBe(original);
+            });
+        });
     });
 
     describe('saveUndoState with stale bookmark markers', () => {
