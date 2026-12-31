@@ -2,6 +2,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Squire } from '../source/Editor';
+import { fixContainer } from '../source/node/MergeSplit';
 
 // jsdom does not implement HTMLElement#isContentEditable, so it returns
 // undefined for every element. Squire's key handlers fall back to the
@@ -814,6 +815,60 @@ describe('Squire RTE', () => {
             editor.removeBold();
             expect(squireContainer.querySelector('b')).toBeNull();
             expect(squireContainer.textContent).toBe('hello world');
+        });
+    });
+
+    describe('toggleCode', () => {
+        it('wraps text in a block when toggling a code block off', () => {
+            editor.setHTML('<p>one</p><p>two</p>');
+            const text = squireContainer.querySelector('p')!
+                .firstChild as Text;
+            const range = document.createRange();
+            range.setStart(text, 0);
+            range.collapse(true);
+            editor.setSelection(range);
+
+            editor.toggleCode();
+            expect(editor.getHTML()).toBe('<pre>one</pre><p>two</p>');
+
+            // Caret back inside the code block (selection restoration
+            // after modifyBlocks does not reliably land there in jsdom).
+            const preText = squireContainer.querySelector('pre')!
+                .firstChild as Text;
+            const preRange = document.createRange();
+            preRange.setStart(preText, 0);
+            preRange.collapse(true);
+            editor.setSelection(preRange);
+
+            editor.toggleCode();
+            // The contents of the removed <pre> must be wrapped in a
+            // block element, not left as a bare text node on the root.
+            expect(squireContainer.firstChild!.nodeType).toBe(
+                Node.ELEMENT_NODE,
+            );
+            expect(squireContainer.firstChild!.nodeName).toBe('DIV');
+            expect(editor.getHTML()).toBe('<div>one</div><p>two</p>');
+        });
+
+        it('does not skip PRE in fixContainer', () => {
+            const pre = document.createElement('pre');
+            pre.appendChild(document.createTextNode('one'));
+
+            fixContainer(pre, squireContainer);
+
+            expect(pre.firstChild!.nodeName).toBe('DIV');
+            expect(pre.firstChild!.textContent).toBe('one');
+        });
+
+        it('still skips P in fixContainer', () => {
+            const p = document.createElement('p');
+            p.appendChild(document.createTextNode('one'));
+
+            fixContainer(p, squireContainer);
+
+            expect(p.querySelector('div')).toBeNull();
+            expect(p.firstChild!.nodeName).toBe('#text');
+            expect(p.textContent).toBe('one');
         });
     });
 
